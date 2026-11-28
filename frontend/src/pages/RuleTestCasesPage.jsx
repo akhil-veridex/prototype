@@ -208,12 +208,6 @@ export default function RuleTestCasesPage() {
                 <FileCheck className="w-4 h-4 text-brand-400" />
                 <span>Create Rule Test Case</span>
               </h2>
-              <button
-                onClick={() => setShowCreateModal(false)}
-                className="text-slate-400 hover:text-white text-xs font-mono"
-              >
-                ✕
-              </button>
             </div>
 
             <form onSubmit={handleCreate} className="space-y-4 text-xs">

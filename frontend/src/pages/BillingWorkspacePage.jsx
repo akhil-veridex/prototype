@@ -551,8 +551,14 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
         setAccounts(accRes.data || []);
         setInvoices(invRes.data || []);
       } else if (subtab === 'adjustments') {
-        const res = await authApi.getAdjustments();
-        setAdjustments(res.data);
+        const [res, accRes, invRes] = await Promise.all([
+          authApi.getAdjustments(),
+          authApi.getBillingAccounts().catch(() => ({ data: [] })),
+          authApi.getInvoices().catch(() => ({ data: [] }))
+        ]);
+        setAdjustments(res.data || []);
+        setAccounts(accRes.data || []);
+        setInvoices(invRes.data || []);
       }
     } catch (err) {
       setError(err.message);
@@ -898,7 +904,10 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
   const handleCreateAdjustment = async (e) => {
     e.preventDefault();
     try {
-      await authApi.createAdjustment(adjustmentForm);
+      await authApi.createAdjustment({
+        ...adjustmentForm,
+        billing_account_id: adjustmentForm.billing_account_id || accounts[0]?._id || ''
+      });
       setSuccess('Billing adjustment applied and posted to GL');
       setShowAdjustmentModal(false);
       loadData();
@@ -1118,7 +1127,7 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
                 className="flex items-center space-x-1.5 px-3 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded text-xs font-semibold transition"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Bind Policy & Schedule</span>
+                <span>Installment Schedule</span>
               </button>
             </div>
           </div>
@@ -1515,7 +1524,7 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
               Itemized customer billing invoices with double-entry general ledger synchronization.
             </div>
             <div className="flex items-center space-x-2">
-              <button
+              {/* <button
                 type="button"
                 onClick={handleRepairGL}
                 disabled={loading}
@@ -1524,14 +1533,14 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
               >
                 <RotateCcw className="w-3.5 h-3.5 text-brand-400" />
                 <span>Reconcile Invoice GL</span>
-              </button>
-              <button
+              </button> */}
+              {/* <button
                 onClick={() => setShowEndorsementModal(true)}
                 className="flex items-center space-x-1.5 px-3 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded text-xs font-semibold shadow transition"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>+ Apply Policy Endorsement (Scenario 2)</span>
-              </button>
+              </button> */}
               <button
                 onClick={() => openNewInvoiceModal()}
                 className="flex items-center space-x-1.5 px-3 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded text-xs font-semibold transition"
@@ -2309,6 +2318,131 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
         </div>
       )}
 
+      {/* MODAL: Apply Adjustment */}
+      {showAdjustmentModal && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="relative bg-slate-900 border border-slate-800 rounded-xl p-6 max-w-xl w-full space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
+            <ModalClose onClick={() => setShowAdjustmentModal(false)} />
+            <div>
+              <h3 className="text-base font-bold text-white">Apply Billing Adjustment</h3>
+              <p className="text-xs text-slate-400">
+                Fee waiver, credit memo or write-off. Posts Dr Contra / Cr 1100 Accounts Receivable to the General Ledger.
+              </p>
+            </div>
+            <form onSubmit={handleCreateAdjustment} className="space-y-3 text-xs">
+              <div>
+                <label className="text-slate-400 block mb-1">Billing Account</label>
+                <select
+                  value={adjustmentForm.billing_account_id || accounts[0]?._id || ''}
+                  onChange={(e) => setAdjustmentForm({ ...adjustmentForm, billing_account_id: e.target.value, invoice_id: '' })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white"
+                  required
+                >
+                  {accounts.length === 0 && <option value="">No billing accounts available</option>}
+                  {accounts.map((a) => (
+                    <option key={a._id} value={a._id}>
+                      {a.customer_name} ({a.account_number})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-slate-400 block mb-1">Target Invoice (optional)</label>
+                <select
+                  value={adjustmentForm.invoice_id || ''}
+                  onChange={(e) => setAdjustmentForm({ ...adjustmentForm, invoice_id: e.target.value })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono"
+                >
+                  <option value="">Account level (no specific invoice)</option>
+                  {invoices
+                    .filter((i) => {
+                      const bal = parseDecimalValue(i.balance_due);
+                      const acct = String(i.billing_account_id?._id || i.billing_account_id || '');
+                      const sel = String(adjustmentForm.billing_account_id || accounts[0]?._id || '');
+                      return bal > 0 && i.status !== 'PAID' && (!acct || !sel || acct === sel);
+                    })
+                    .map((i) => (
+                      <option key={i._id} value={i._id}>
+                        {i.invoice_number} — balance ${parseDecimalValue(i.balance_due).toFixed(2)}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Adjustment Type</label>
+                  <select
+                    value={adjustmentForm.adjustment_type}
+                    onChange={(e) => setAdjustmentForm({ ...adjustmentForm, adjustment_type: e.target.value })}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white"
+                  >
+                    <option value="FEE_WAIVER">Fee Waiver</option>
+                    <option value="CREDIT_MEMO">Credit Memo</option>
+                    <option value="WRITE_OFF">Write-Off</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Amount ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={adjustmentForm.amount}
+                    onChange={(e) => setAdjustmentForm({ ...adjustmentForm, amount: e.target.value })}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-slate-400 block mb-1">Reason Code</label>
+                <select
+                  value={adjustmentForm.reason_code}
+                  onChange={(e) => setAdjustmentForm({ ...adjustmentForm, reason_code: e.target.value })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white"
+                >
+                  <option value="BROKER_RELATIONSHIP">Broker Relationship</option>
+                  <option value="CUSTOMER_HARDSHIP">Customer Hardship</option>
+                  <option value="BILLING_ERROR">Billing Error</option>
+                  <option value="UNCOLLECTIBLE">Uncollectible</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-slate-400 block mb-1">Description / Justification</label>
+                <input
+                  type="text"
+                  required
+                  value={adjustmentForm.reason_description}
+                  onChange={(e) => setAdjustmentForm({ ...adjustmentForm, reason_description: e.target.value })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowAdjustmentModal(false)}
+                  className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-semibold"
+                >
+                  Apply &amp; Post to GL
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODAL: Create Billing Account */}
       {showNewAccountModal && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
@@ -2807,13 +2941,6 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
                   <p className="text-xs text-slate-400">Mid-term fleet vehicle addition (Truck T5 pro-rata delta)</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowEndorsementModal(false)}
-                className="text-slate-400 hover:text-white text-lg font-bold p-1"
-              >
-                &times;
-              </button>
             </div>
 
             <form onSubmit={handleApplyEndorsement} className="space-y-4 text-xs">
@@ -3307,13 +3434,6 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
                   <p className="text-xs text-slate-400">Post fiduciary cash receipt and double-entry AR knock-off to General Ledger</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowRecordPaymentModal(false)}
-                className="text-slate-400 hover:text-white text-sm"
-              >
-                ✕
-              </button>
             </div>
             <form onSubmit={handleRecordPayment} className="space-y-3 text-xs">
               <div>
@@ -3637,7 +3757,6 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
                 <h3 className="text-base font-bold text-white">Invoice {selectedInvoice.invoice.invoice_number}</h3>
                 <p className="text-xs text-slate-400 font-mono">Status: {selectedInvoice.invoice.status}</p>
               </div>
-              <button onClick={() => setSelectedInvoice(null)} className="text-slate-400 hover:text-white">✕</button>
             </div>
 
             <div className="border border-slate-800 rounded overflow-hidden">
@@ -3694,12 +3813,6 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
                   </p>
                 </div>
               </div>
-              <button
-                onClick={() => setSelectedSnapshot(null)}
-                className="text-slate-400 hover:text-white"
-              >
-                ✕
-              </button>
             </div>
 
             <div className="grid grid-cols-3 gap-2 text-xs bg-slate-950 p-3 rounded border border-slate-800">
@@ -3775,7 +3888,6 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
                   Decoupled standalone policy ingestion without direct PAS physical coupling.
                 </p>
               </div>
-              <button onClick={() => setShowNewSnapshotModal(false)} className="text-slate-400 hover:text-white">✕</button>
             </div>
 
             <form onSubmit={handleCreateSnapshot} className="space-y-3 text-xs">
@@ -3924,7 +4036,6 @@ export default function BillingWorkspacePage({ section, onSectionChange }) {
                   Links commercial policies to third-party premium finance companies (IPFS, AFCO).
                 </p>
               </div>
-              <button onClick={() => setShowFinanceModal(false)} className="text-slate-400 hover:text-white">✕</button>
             </div>
 
             <form onSubmit={handleCreateFinanceAgreement} className="space-y-3 text-xs">

@@ -28,6 +28,7 @@ import ModalClose from '../components/ModalClose';
 export default function CommissionsWorkspacePage({ section }) {
   // `section` is driven by the sidebar; without it the page shows its own tab bar.
   const [activeSubtab, setActiveSubtab] = useState(section || 'overview');
+  const [fiduciaryAction, setFiduciaryAction] = useState(null); // null | 'allocate' | 'sweep'
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
@@ -1278,38 +1279,144 @@ export default function CommissionsWorkspacePage({ section }) {
       {/* Subtab 7: Fiduciary Trust & Sweeps */}
       {activeSubtab === 'fiduciary' && (
         <div className="space-y-6">
-          {/* Step 1.3: Commission & Carrier Share Allocation Card (accounting_architecture_guide.html) */}
-          <div className="p-5 bg-slate-900 border border-brand-500/40 rounded-xl space-y-5 shadow-2xl">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-              <div>
-                <div className="flex items-center space-x-2">
-                  <span className="px-2 py-0.5 rounded bg-brand-500/20 text-brand-400 font-mono text-[10px] font-bold border border-brand-500/30">
-                    GUIDE STEP 1.3 &bull; DYNAMIC SUBLEDGER
-                  </span>
-                  <h3 className="text-sm font-bold text-white flex items-center space-x-1.5">
-                    <span>Multi-Carrier & Broker Commission Share Allocation</span>
-                  </h3>
-                </div>
-                <p className="text-xs text-slate-400 mt-1 max-w-3xl">
-                  Reclassifies collected premium from <strong className="text-slate-200">2200 UPR</strong> to specific Underwriting Carrier liability (<strong className="text-amber-400">2010 Due to Carrier</strong>), Retail Producer payable (<strong className="text-amber-400">2020 Broker Payable</strong>), and retained MGA revenue (<strong className="text-purple-400">4200 MGA Income</strong>) with dynamic dimension tagging.
-                </p>
+          {/* Trust Accounts Table (shown first) */}
+          <div className="bg-slate-900 border border-slate-800 rounded-lg overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+              <div className="flex items-center space-x-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-xs font-semibold text-slate-200 uppercase tracking-wider">
+                  Fiduciary Premium Trust Accounts
+                </h3>
+                <span className="text-[10px] text-slate-500 font-mono">({fiduciaryAccounts.length})</span>
               </div>
               <button
                 type="button"
-                onClick={openAllocationModal}
-                disabled={allocating}
-                className="px-4 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-semibold text-xs transition disabled:opacity-50 shadow-lg shadow-brand-500/25 flex items-center space-x-2 shrink-0 cursor-pointer"
+                onClick={handleSeedFiduciaryAccounts}
+                disabled={loading}
+                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold border border-slate-700 flex items-center space-x-1.5 transition"
+                title="Initialize or reload Texas & 4053 standard fiduciary accounts"
               >
-                <Sliders className="w-3.5 h-3.5 text-white" />
-                <span>{allocating ? 'Posting to GL...' : 'Allocate Carrier & Broker Shares (Post to GL)'}</span>
+                <Sparkles className="w-3 h-3 text-amber-400" />
+                <span>Seed Trust Accounts</span>
               </button>
             </div>
 
+            {fiduciaryAccounts.length === 0 ? (
+              <div className="p-8 text-center space-y-3">
+                <ShieldCheck className="w-8 h-8 text-slate-600 mx-auto" />
+                <div className="text-xs text-slate-300 font-semibold">No Fiduciary Trust Accounts Configured</div>
+                <p className="text-[11px] text-slate-500 max-w-sm mx-auto">
+                  Texas Insurance Code § 4053 requires MGAs to maintain segregated fiduciary premium trust accounts.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleSeedFiduciaryAccounts}
+                  className="px-3.5 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded text-xs font-semibold inline-flex items-center space-x-1.5 transition"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Initialize Texas & 4053 Accounts</span>
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="px-4 py-2.5 font-semibold">Account</th>
+                      <th className="px-4 py-2.5 font-semibold">Name</th>
+                      <th className="px-4 py-2.5 font-semibold">GL</th>
+                      <th className="px-4 py-2.5 font-semibold">Bank</th>
+                      <th className="px-4 py-2.5 font-semibold">Statute</th>
+                      <th className="px-4 py-2.5 font-semibold">Vault Token</th>
+                      <th className="px-4 py-2.5 font-semibold text-right">Hold</th>
+                      <th className="px-4 py-2.5 font-semibold">Status</th>
+                      <th className="px-4 py-2.5 font-semibold text-right">Live GL Balance</th>
+                      <th className="px-4 py-2.5 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {fiduciaryAccounts.map((fa) => {
+                      const isSelected = sweepForm.fiduciary_account_id === fa._id;
+                      const bal = Number(fa.current_balance || 0);
+                      return (
+                        <tr
+                          key={fa._id}
+                          onClick={() => setSweepForm(prev => ({ ...prev, fiduciary_account_id: fa._id }))}
+                          className={`cursor-pointer transition ${isSelected ? 'bg-emerald-500/5' : 'hover:bg-slate-800/40'}`}
+                        >
+                          <td className="px-4 py-2.5 font-mono font-bold text-emerald-400 whitespace-nowrap">{fa.account_code}</td>
+                          <td className="px-4 py-2.5 text-slate-200 font-medium">{fa.account_name}</td>
+                          <td className="px-4 py-2.5">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 font-mono">{fa.gl_account_code}</span>
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-300">{fa.bank_name}</td>
+                          <td className="px-4 py-2.5 text-amber-400/90 font-mono">{fa.jurisdiction_statute || 'Texas & 4053'}</td>
+                          <td className="px-4 py-2.5 font-mono text-[10px] text-slate-400">{fa.bank_reference_token || '—'}</td>
+                          <td className="px-4 py-2.5 text-right text-slate-300">{fa.fiduciary_hold_days ?? '—'} d</td>
+                          <td className="px-4 py-2.5">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 font-bold border border-emerald-500/20">{fa.status}</span>
+                          </td>
+                          <td className={`px-4 py-2.5 text-right font-mono font-bold ${bal > 0 ? 'text-emerald-400' : 'text-slate-400'}`}>
+                            ${bal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <div className="inline-flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSweepForm(prev => ({ ...prev, fiduciary_account_id: fa._id }));
+                                  setFiduciaryAction('allocate');
+                                }}
+                                className={`px-2.5 py-1 rounded text-[10px] font-semibold whitespace-nowrap transition ${isSelected && fiduciaryAction === 'allocate'
+                                    ? 'bg-brand-600 text-white'
+                                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                  }`}
+                              >
+                                Allocate Shares
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSweepForm(prev => ({ ...prev, fiduciary_account_id: fa._id }));
+                                  setFiduciaryAction('sweep');
+                                }}
+                                className={`px-2.5 py-1 rounded text-[10px] font-semibold whitespace-nowrap transition ${isSelected && fiduciaryAction === 'sweep'
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                  }`}
+                              >
+                                Sweep to Operating
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Process: Commission Share Allocation */}
+          {/* Step 1.3: Commission & Carrier Share Allocation Card (accounting_architecture_guide.html) */}
+          {fiduciaryAction === 'allocate' && (
+          <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50" onClick={() => setFiduciaryAction(null)}>
+          <div className="relative w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <ModalClose onClick={() => setFiduciaryAction(null)} />
+            <h3 className="text-base font-bold text-white mb-1">Multi-Carrier &amp; Broker Commission Share Allocation</h3>
+            <p className="text-xs text-slate-400 mb-4 max-w-3xl">
+              Reclassifies collected premium from <strong className="text-slate-200">2200 UPR</strong> to <strong className="text-amber-400">2010 Due to Carrier</strong>, <strong className="text-amber-400">2020 Broker Payable</strong> and <strong className="text-purple-400">4200 MGA Income</strong> with dynamic dimension tagging.
+            </p>
+            <div className="space-y-4">
+
             {/* Dynamic Counterparty, Invoice & Split Controls */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs items-end">
               {/* Invoice / Policy Selector */}
               <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1">
                   Invoice / Policy Link
                 </label>
                 {invoicesList.length > 0 ? (
@@ -1331,7 +1438,7 @@ export default function CommissionsWorkspacePage({ section }) {
                           setAllocationForm(prev => ({ ...prev, invoice_reference: e.target.value }));
                         }
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-brand-500 font-mono text-[11px]"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500 font-mono text-[11px]"
                     >
                       {invoicesList.map(inv => {
                         const isAlloc = inv.allocation_status === 'ALLOCATED' || inv.is_allocated;
@@ -1361,7 +1468,7 @@ export default function CommissionsWorkspacePage({ section }) {
                     type="text"
                     value={allocationForm.invoice_reference}
                     onChange={(e) => setAllocationForm(prev => ({ ...prev, invoice_reference: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 font-mono text-[11px]"
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white font-mono text-[11px]"
                     placeholder="INV-2026-00001"
                   />
                 )}
@@ -1369,7 +1476,7 @@ export default function CommissionsWorkspacePage({ section }) {
 
               {/* Underwriting Carrier Selector */}
               <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1">
                   Underwriting Carrier (2010 Subledger)
                 </label>
                 {dimensionContext?.counterparties?.carriers?.length > 0 ? (
@@ -1383,7 +1490,7 @@ export default function CommissionsWorkspacePage({ section }) {
                         carrier_name: sel ? sel.legal_name : e.target.value
                       }));
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-brand-500 text-[11px]"
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500 text-[11px]"
                   >
                     {dimensionContext.counterparties.carriers.map(c => (
                       <option key={c._id} value={c.party_code}>
@@ -1397,7 +1504,7 @@ export default function CommissionsWorkspacePage({ section }) {
                     type="text"
                     value={allocationForm.carrier_name || 'Summit Mutual Insurance Company'}
                     onChange={(e) => setAllocationForm(prev => ({ ...prev, carrier_name: e.target.value, carrier_id: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 text-[11px]"
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-[11px]"
                     placeholder="Carrier Name"
                   />
                 )}
@@ -1405,7 +1512,7 @@ export default function CommissionsWorkspacePage({ section }) {
 
               {/* Retail Broker Selector */}
               <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1">
                   Retail Broker (2020 Subledger)
                 </label>
                 {dimensionContext?.counterparties?.brokers?.filter(b => !b.party_code.startsWith('POLICYHOLDER'))?.length > 0 ? (
@@ -1419,7 +1526,7 @@ export default function CommissionsWorkspacePage({ section }) {
                         broker_name: sel ? sel.legal_name : e.target.value
                       }));
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-brand-500 text-[11px]"
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500 text-[11px]"
                   >
                     {dimensionContext.counterparties.brokers
                       .filter(b => !b.party_code.startsWith('POLICYHOLDER'))
@@ -1435,7 +1542,7 @@ export default function CommissionsWorkspacePage({ section }) {
                     type="text"
                     value={allocationForm.broker_name || 'Brightline Agency'}
                     onChange={(e) => setAllocationForm(prev => ({ ...prev, broker_name: e.target.value, broker_id: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 text-[11px]"
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-[11px]"
                     placeholder="Broker Name"
                   />
                 )}
@@ -1443,7 +1550,7 @@ export default function CommissionsWorkspacePage({ section }) {
 
               {/* Installment Premium Amount */}
               <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1">
                   Installment Premium ($)
                 </label>
                 <input
@@ -1457,9 +1564,9 @@ export default function CommissionsWorkspacePage({ section }) {
             </div>
 
             {/* Split Rates & Dynamic Dimension Controls */}
-            <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg space-y-3">
+            <div className="p-3 bg-slate-850 border border-slate-800 rounded-lg space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-slate-300">Commission & Remittance Split %</span>
+                <span className="text-xs font-semibold text-slate-300">Commission & Remittance Split %</span>
                 <button
                   type="button"
                   onClick={() => setShowAdvancedDimensions(!showAdvancedDimensions)}
@@ -1472,33 +1579,33 @@ export default function CommissionsWorkspacePage({ section }) {
 
               <div className="grid grid-cols-3 gap-3 text-xs">
                 <div>
-                  <div className="text-[10px] text-slate-400">Carrier Remittance %</div>
+                  <div className="text-xs font-medium text-slate-300">Carrier Remittance %</div>
                   <input
                     type="number"
                     step="0.1"
                     value={allocationForm.carrier_rate}
                     onChange={(e) => setAllocationForm(prev => ({ ...prev, carrier_rate: parseFloat(e.target.value) || 0 }))}
-                    className="w-full mt-1 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-amber-400 font-mono font-semibold"
+                    className="w-full mt-1 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-amber-400 font-mono font-semibold"
                   />
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400">Broker Commission %</div>
+                  <div className="text-xs font-medium text-slate-300">Broker Commission %</div>
                   <input
                     type="number"
                     step="0.1"
                     value={allocationForm.broker_rate}
                     onChange={(e) => setAllocationForm(prev => ({ ...prev, broker_rate: parseFloat(e.target.value) || 0 }))}
-                    className="w-full mt-1 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-amber-400 font-mono font-semibold"
+                    className="w-full mt-1 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-amber-400 font-mono font-semibold"
                   />
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400">MGA Retained %</div>
+                  <div className="text-xs font-medium text-slate-300">MGA Retained %</div>
                   <input
                     type="number"
                     step="0.1"
                     value={allocationForm.mga_rate}
                     onChange={(e) => setAllocationForm(prev => ({ ...prev, mga_rate: parseFloat(e.target.value) || 0 }))}
-                    className="w-full mt-1 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-purple-400 font-mono font-semibold"
+                    className="w-full mt-1 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-purple-400 font-mono font-semibold"
                   />
                 </div>
               </div>
@@ -1507,11 +1614,11 @@ export default function CommissionsWorkspacePage({ section }) {
               {showAdvancedDimensions && (
                 <div className="pt-3 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
                   <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">Cost Center (Dimension)</label>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">Cost Center (Dimension)</label>
                     <select
                       value={allocationForm.cost_center}
                       onChange={(e) => setAllocationForm(prev => ({ ...prev, cost_center: e.target.value }))}
-                      className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200 text-[11px]"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-[11px]"
                     >
                       <option value="CC-OPS">CC-OPS (Operations)</option>
                       <option value="CC-UNDERWRITING">CC-UNDERWRITING</option>
@@ -1520,32 +1627,32 @@ export default function CommissionsWorkspacePage({ section }) {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">Company Code (Dimension)</label>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">Company Code (Dimension)</label>
                     <input
                       type="text"
                       value={allocationForm.company_code}
                       onChange={(e) => setAllocationForm(prev => ({ ...prev, company_code: e.target.value }))}
-                      className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200 text-[11px] font-mono"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-mono"
                       placeholder="COMP-001"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">Custom Key (e.g. comp, dept)</label>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">Custom Key (e.g. comp, dept)</label>
                     <input
                       type="text"
                       value={allocationForm.custom_dimension_key}
                       onChange={(e) => setAllocationForm(prev => ({ ...prev, custom_dimension_key: e.target.value }))}
-                      className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200 text-[11px] font-mono"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-mono"
                       placeholder="e.g. comp"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">Custom Value</label>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">Custom Value</label>
                     <input
                       type="text"
                       value={allocationForm.custom_dimension_value}
                       onChange={(e) => setAllocationForm(prev => ({ ...prev, custom_dimension_value: e.target.value }))}
-                      className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200 text-[11px] font-mono"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-mono"
                       placeholder="e.g. TX-AUTO"
                     />
                   </div>
@@ -1553,7 +1660,9 @@ export default function CommissionsWorkspacePage({ section }) {
               )}
             </div>
 
-            {/* Double-Entry Ledger Preview Chips (Dynamic Calculation) */}
+            <div className="space-y-2">
+            <span className="text-xs font-semibold text-slate-300">Ledger Preview (Double-Entry)</span>
+            {/* Double-Entry Ledger Preview Table (Dynamic Calculation) */}
             {(() => {
               const prem = parseFloat(allocationForm.installment_premium) || 0;
               const cAmt = (prem * (parseFloat(allocationForm.carrier_rate) || 0) / 100).toFixed(2);
@@ -1561,194 +1670,79 @@ export default function CommissionsWorkspacePage({ section }) {
               const mAmt = Math.max(0, prem - parseFloat(cAmt) - parseFloat(bAmt)).toFixed(2);
               const carrierDisplay = allocationForm.carrier_name || 'Summit Mutual';
               const brokerDisplay = allocationForm.broker_name || 'Brightline Agency';
-
+              const lines = [
+                { side: 'DR', acct: '2200', name: 'Unearned Premium Reserve', pct: '100', amt: prem.toFixed(2), sub: allocationForm.policy_reference, cls: 'text-emerald-400' },
+                { side: 'CR', acct: '2010', name: `Due to ${carrierDisplay}`, pct: allocationForm.carrier_rate, amt: cAmt, sub: allocationForm.carrier_id || 'CARRIER-SUMMIT', cls: 'text-amber-400' },
+                { side: 'CR', acct: '2020', name: `Payable to ${brokerDisplay}`, pct: allocationForm.broker_rate, amt: bAmt, sub: allocationForm.broker_id || 'BROKER-BRIGHTLINE', cls: 'text-amber-400' },
+                { side: 'CR', acct: '4200', name: 'MGA Commission Income', pct: allocationForm.mga_rate, amt: mAmt, sub: 'MGA-HARBOR', cls: 'text-purple-400' },
+              ];
               return (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
-                    <div className="text-[10px] font-mono text-slate-400 uppercase">Debit (Dr 2200)</div>
-                    <div className="text-xs font-semibold text-slate-200 mt-0.5 truncate">Unearned Premium Reserve</div>
-                    <div className="text-sm font-mono font-bold text-emerald-400 mt-1">${prem.toFixed(2)}</div>
-                    <div className="text-[10px] text-slate-500 font-mono mt-0.5">Policy: {allocationForm.policy_reference}</div>
-                  </div>
-                  <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
-                    <div className="text-[10px] font-mono text-slate-400 uppercase">
-                      Credit (Cr 2010 - {allocationForm.carrier_rate}%)
-                    </div>
-                    <div className="text-xs font-semibold text-slate-200 mt-0.5 truncate">
-                      Due to {carrierDisplay}
-                    </div>
-                    <div className="text-sm font-mono font-bold text-amber-400 mt-1">${cAmt}</div>
-                    <div className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">
-                      Subledger: {allocationForm.carrier_id || 'CARRIER-SUMMIT'}
-                    </div>
-                  </div>
-                  <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
-                    <div className="text-[10px] font-mono text-slate-400 uppercase">
-                      Credit (Cr 2020 - {allocationForm.broker_rate}%)
-                    </div>
-                    <div className="text-xs font-semibold text-slate-200 mt-0.5 truncate">
-                      Payable to {brokerDisplay}
-                    </div>
-                    <div className="text-sm font-mono font-bold text-amber-400 mt-1">${bAmt}</div>
-                    <div className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">
-                      Subledger: {allocationForm.broker_id || 'BROKER-BRIGHTLINE'}
-                    </div>
-                  </div>
-                  <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
-                    <div className="text-[10px] font-mono text-slate-400 uppercase">
-                      Credit (Cr 4200 - {allocationForm.mga_rate}%)
-                    </div>
-                    <div className="text-xs font-semibold text-slate-200 mt-0.5 truncate">
-                      MGA Commission Income
-                    </div>
-                    <div className="text-sm font-mono font-bold text-purple-400 mt-1">${mAmt}</div>
-                    <div className="text-[10px] text-slate-500 font-mono mt-0.5">
-                      Subledger: MGA-HARBOR
-                    </div>
-                  </div>
+                <div className="overflow-x-auto rounded-lg border border-slate-800">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] tracking-wider">
+                      <tr>
+                        <th className="px-3 py-2 font-semibold">Entry</th>
+                        <th className="px-3 py-2 font-semibold">GL</th>
+                        <th className="px-3 py-2 font-semibold">Account</th>
+                        <th className="px-3 py-2 font-semibold text-right">Share %</th>
+                        <th className="px-3 py-2 font-semibold">Subledger</th>
+                        <th className="px-3 py-2 font-semibold text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {lines.map((l) => (
+                        <tr key={l.acct} className="bg-slate-950/40">
+                          <td className="px-3 py-2 font-mono text-slate-400">{l.side}</td>
+                          <td className="px-3 py-2 font-mono text-slate-300">{l.acct}</td>
+                          <td className="px-3 py-2 text-slate-200 font-medium">{l.name}</td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-300">{l.pct}%</td>
+                          <td className="px-3 py-2 font-mono text-[10px] text-slate-500">{l.sub}</td>
+                          <td className={`px-3 py-2 text-right font-mono font-bold ${l.cls}`}>${l.amt}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               );
             })()}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Trust Accounts List */}
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-lg flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-3 border-b border-slate-800 pb-2.5">
-                  <div className="flex items-center space-x-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <h3 className="text-xs font-semibold text-slate-200 uppercase tracking-wider">
-                      Fiduciary Premium Trust Accounts
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleSeedFiduciaryAccounts}
-                    disabled={loading}
-                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-750 text-slate-300 text-[10px] font-semibold border border-slate-700 flex items-center space-x-1.5 transition"
-                    title="Initialize or reload Texas & 4053 standard fiduciary accounts"
-                  >
-                    <Sparkles className="w-3 h-3 text-amber-400" />
-                    <span>Seed Trust Accounts</span>
-                  </button>
-                </div>
-
-                {fiduciaryAccounts.length === 0 ? (
-                  <div className="p-8 text-center bg-slate-950 rounded-lg border border-slate-800 space-y-3">
-                    <ShieldCheck className="w-8 h-8 text-slate-600 mx-auto" />
-                    <div className="text-xs text-slate-300 font-semibold">No Fiduciary Trust Accounts Configured</div>
-                    <p className="text-[11px] text-slate-500 max-w-sm mx-auto">
-                      Texas Insurance Code § 4053 requires MGAs to maintain segregated fiduciary premium trust accounts.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleSeedFiduciaryAccounts}
-                      className="px-3.5 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded text-xs font-semibold inline-flex items-center space-x-1.5 transition"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Initialize Texas & 4053 Accounts</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {fiduciaryAccounts.map((fa) => {
-                      const isSelected = sweepForm.fiduciary_account_id === fa._id;
-                      const bal = Number(fa.current_balance || 0);
-                      return (
-                        <div
-                          key={fa._id}
-                          onClick={() => setSweepForm(prev => ({ ...prev, fiduciary_account_id: fa._id }))}
-                          className={`p-3.5 rounded-lg border cursor-pointer transition space-y-2.5 ${isSelected
-                              ? 'bg-slate-950 border-emerald-500/50 shadow-md shadow-emerald-500/5'
-                              : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
-                            }`}
-                        >
-                          <div className="flex justify-between items-start">
-                            <div>
-                              <div className="flex items-center space-x-2">
-                                <span className="font-mono font-bold text-xs text-emerald-400">{fa.account_code}</span>
-                                <span className="px-1.5 py-0.5 rounded text-[9px] bg-emerald-500/10 text-emerald-400 font-bold border border-emerald-500/20">
-                                  {fa.status}
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded text-[9px] bg-slate-800 text-slate-300 font-mono">
-                                  GL {fa.gl_account_code}
-                                </span>
-                              </div>
-                              <div className="text-slate-200 font-semibold text-xs mt-1">{fa.account_name}</div>
-                            </div>
-                            <div className="text-right">
-                              <div className="text-[10px] text-slate-400 uppercase font-mono">Live GL Balance</div>
-                              <div className={`font-mono text-sm font-bold ${bal > 0 ? 'text-emerald-400' : 'text-slate-400'}`}>
-                                ${bal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2 text-[11px] pt-2 border-t border-slate-850 text-slate-400">
-                            <div>
-                              <span className="text-slate-500">Bank: </span>
-                              <span className="text-slate-300 font-medium">{fa.bank_name}</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-500">Statute: </span>
-                              <span className="text-amber-400/90 font-mono">{fa.jurisdiction_statute || 'Texas & 4053'}</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-500">Vault Token: </span>
-                              <span className="font-mono text-[10px] text-slate-400">{fa.bank_reference_token}</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-500">Hold Period: </span>
-                              <span className="text-slate-300">{fa.fiduciary_hold_days} days</span>
-                            </div>
-                          </div>
-
-                          {fa.notes && (
-                            <div className="text-[10px] text-slate-500 italic bg-slate-900/60 p-1.5 rounded">
-                              {fa.notes}
-                            </div>
-                          )}
-
-                          <div className="flex justify-end pt-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSweepForm(prev => ({ ...prev, fiduciary_account_id: fa._id }));
-                              }}
-                              className={`px-2.5 py-1 rounded text-[10px] font-semibold transition ${isSelected
-                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                                }`}
-                            >
-                              {isSelected ? '✓ Selected for Sweep' : 'Select for Sweep'}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+            </div>
             </div>
 
-            {/* Sweep Execution Form */}
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-lg flex flex-col justify-between">
-              <div>
-                <h3 className="text-xs font-semibold text-slate-200 uppercase tracking-wider mb-1">
-                  Execute MGA Earned Commission Sweep
-                </h3>
-                <p className="text-xs text-slate-400 mb-3 leading-relaxed">
-                  Releases earned retained MGA commission from segregated Texas Premium Trust (GL 1010) to Operating Cash (GL 1000).
-                </p>
-                <form onSubmit={handleExecuteSweep} className="space-y-3">
+            <div className="flex justify-end items-center gap-2 pt-4 mt-4 border-t border-slate-800">
+              <button type="button" onClick={() => setFiduciaryAction(null)} className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Cancel</button>
+              <button
+                type="button"
+                onClick={openAllocationModal}
+                disabled={allocating}
+                className="px-4 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition disabled:opacity-50 flex items-center space-x-1.5"
+              >
+                <Sliders className="w-3.5 h-3.5" />
+                <span>{allocating ? 'Posting to GL...' : 'Allocate Shares (Post to GL)'}</span>
+              </button>
+            </div>
+          </div>
+          </div>
+          )}
+
+          {/* Process: Sweep Execution */}
+          {fiduciaryAction === 'sweep' && (
+          <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50" onClick={() => setFiduciaryAction(null)}>
+          <div className="relative w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <ModalClose onClick={() => setFiduciaryAction(null)} />
+            <h3 className="text-base font-bold text-white mb-1">Execute MGA Earned Commission Sweep</h3>
+            <p className="text-xs text-slate-400 mb-4">
+              Releases earned retained MGA commission from segregated Texas Premium Trust (GL 1010) to Operating Cash (GL 1000).
+              {' '}Account: <span className="font-mono text-emerald-400 font-bold">{fiduciaryAccounts.find(a => a._id === sweepForm.fiduciary_account_id)?.account_code || '—'}</span>
+            </p>
+            <div>
+                <form id="sweep-form" onSubmit={handleExecuteSweep} className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+                  <div className="space-y-3">
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1">Fiduciary Trust Account *</label>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">Fiduciary Trust Account *</label>
                     <select
                       value={sweepForm.fiduciary_account_id || (fiduciaryAccounts[0]?._id || '')}
                       onChange={(e) => setSweepForm({ ...sweepForm, fiduciary_account_id: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                       required
                     >
                       {fiduciaryAccounts.length === 0 ? (
@@ -1765,7 +1759,7 @@ export default function CommissionsWorkspacePage({ section }) {
 
                   <div>
                     <div className="flex justify-between items-center mb-1">
-                      <label className="text-[11px] font-medium text-slate-400">Sweep Amount ($) *</label>
+                      <label className="text-xs font-medium text-slate-300">Sweep Amount ($) *</label>
                       {(() => {
                         const selectedFa = fiduciaryAccounts.find(a => a._id === (sweepForm.fiduciary_account_id || fiduciaryAccounts[0]?._id));
                         const curBal = Number(selectedFa?.current_balance || 0);
@@ -1781,7 +1775,7 @@ export default function CommissionsWorkspacePage({ section }) {
                       step="0.01"
                       value={sweepForm.amount}
                       onChange={(e) => setSweepForm({ ...sweepForm, amount: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm font-mono text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                       required
                     />
                     <div className="flex flex-wrap items-center gap-1.5 mt-2">
@@ -1811,15 +1805,17 @@ export default function CommissionsWorkspacePage({ section }) {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1">Memo / Justification</label>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">Memo / Justification</label>
                     <input
                       type="text"
                       value={sweepForm.notes}
                       onChange={(e) => setSweepForm({ ...sweepForm, notes: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                     />
                   </div>
 
+                  </div>
+                  <div className="space-y-3">
                   {/* Applied Posting Rule Selection & Validation */}
                   <div className="p-3 bg-slate-950 rounded border border-slate-800 space-y-2">
                     <div className="flex items-center justify-between">
@@ -1872,21 +1868,27 @@ export default function CommissionsWorkspacePage({ section }) {
                       </div>
                     )}
                   </div>
-
-                  <button
-                    type="submit"
-                    disabled={loading || publishedSweepRules.length === 0 || fiduciaryAccounts.length === 0}
-                    className={`w-full py-2.5 rounded text-xs font-semibold transition ${publishedSweepRules.length === 0 || fiduciaryAccounts.length === 0
-                        ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
-                        : 'bg-brand-600 hover:bg-brand-500 text-white shadow-md shadow-brand-500/10'
-                      }`}
-                  >
-                    Execute Trust-to-Operating Cash Sweep (${Number(sweepForm.amount || 0).toFixed(2)})
-                  </button>
+                  </div>
                 </form>
-              </div>
+            </div>
+
+            <div className="flex justify-end items-center gap-2 pt-4 mt-4 border-t border-slate-800">
+              <button type="button" onClick={() => setFiduciaryAction(null)} className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Cancel</button>
+              <button
+                type="submit"
+                form="sweep-form"
+                disabled={loading || publishedSweepRules.length === 0 || fiduciaryAccounts.length === 0}
+                className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${publishedSweepRules.length === 0 || fiduciaryAccounts.length === 0
+                    ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                    : 'bg-brand-600 hover:bg-brand-500 text-white'
+                  }`}
+              >
+                Execute Sweep (${Number(sweepForm.amount || 0).toFixed(2)})
+              </button>
             </div>
           </div>
+          </div>
+          )}
         </div>
       )}
 
@@ -2582,13 +2584,6 @@ export default function CommissionsWorkspacePage({ section }) {
                   <p className="text-xs text-slate-400">ACH disbursement from Texas & 4053 Premium Trust to Retail Producer</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowBrokerModal(false)}
-                className="text-slate-400 hover:text-white text-sm"
-              >
-                ✕
-              </button>
             </div>
 
             <form onSubmit={confirmDisburseBroker} className="space-y-3 text-xs">
@@ -2786,13 +2781,6 @@ export default function CommissionsWorkspacePage({ section }) {
                   <p className="text-xs text-slate-400">ACH remittance discharge from Texas & 4053 Premium Trust to Risk Carrier</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowSettlementModal(false)}
-                className="text-slate-400 hover:text-white text-sm"
-              >
-                ✕
-              </button>
             </div>
 
             <form onSubmit={confirmDisburseSettlement} className="space-y-3 text-xs">
@@ -2993,13 +2981,6 @@ export default function CommissionsWorkspacePage({ section }) {
                   <p className="text-xs text-slate-400">Reclassify collected Unearned Premium Reserve (UPR) into Carrier, Broker &amp; MGA Payables</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowAllocationModal(false)}
-                className="text-slate-400 hover:text-white text-sm"
-              >
-                ✕
-              </button>
             </div>
 
             <form onSubmit={confirmAllocateShares} className="space-y-3 text-xs">

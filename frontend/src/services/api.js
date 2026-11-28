@@ -180,7 +180,10 @@ export const authApi = {
     await delay();
     return localStorageEngine.getAdjustments();
   },
-  createAdjustment: async (payload) => ({ success: true, data: payload }),
+  createAdjustment: async (payload) => {
+    await delay();
+    return localStorageEngine.createAdjustment(payload);
+  },
   getPolicySnapshots: async () => {
     await delay();
     return localStorageEngine.getPolicySnapshots();

@@ -333,12 +333,6 @@ export default function EventDefinitionsPage() {
                 <FileCode className="w-4 h-4 text-brand-400" />
                 <span>Create New Event Definition</span>
               </h2>
-              <button
-                onClick={() => setShowCreateModal(false)}
-                className="text-slate-400 hover:text-white text-xs font-mono"
-              >
-                ✕
-              </button>
             </div>
 
             <form onSubmit={handleCreate} className="space-y-4 text-xs">

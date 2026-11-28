@@ -773,12 +773,6 @@ export default function PostingRulesPage() {
                 <Sliders className="w-4 h-4 text-brand-400" />
                 <span>Create Journal Entry Posting Rule</span>
               </h2>
-              <button
-                onClick={() => setShowCreateModal(false)}
-                className="text-slate-400 hover:text-white text-xs font-mono"
-              >
-                ✕
-              </button>
             </div>
 
             <form onSubmit={handleCreateRule} className="space-y-4 text-xs">
@@ -973,12 +967,6 @@ export default function PostingRulesPage() {
                 <Sliders className="w-4 h-4 text-amber-400" />
                 <span>Edit Journal Entry Posting Rule ({editRuleForm.rule_code})</span>
               </h2>
-              <button
-                onClick={() => setShowEditModal(false)}
-                className="text-slate-400 hover:text-white text-xs font-mono"
-              >
-                ✕
-              </button>
             </div>
 
             <form onSubmit={handleSaveEditRule} className="space-y-4 text-xs">

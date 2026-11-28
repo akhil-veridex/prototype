@@ -658,7 +658,6 @@ export default function EventOperationsPage() {
           <div className="relative bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[85vh] flex flex-col">
             <div className="p-4 border-b flex justify-between items-center">
               <h3 className="font-semibold text-sm text-gray-900">{detailModal.title}</h3>
-              <button onClick={() => setDetailModal({ open: false, title: '', content: null })} className="text-gray-400 hover:text-gray-600 font-bold">&times;</button>
             </div>
             <div className="p-4 overflow-y-auto flex-1 font-mono text-xs bg-gray-50">
               <pre>{JSON.stringify(detailModal.content, null, 2)}</pre>

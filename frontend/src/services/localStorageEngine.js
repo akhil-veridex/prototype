@@ -866,6 +866,79 @@ export const localStorageEngine = {
     };
   },
 
+  // Billing Adjustment (fee waiver / credit memo / write-off) with GL contra-posting
+  createAdjustment: (payload = {}) => {
+    const amount = Math.round((parseFloat(payload.amount) || 0) * 100) / 100;
+    if (amount <= 0) throw new Error('Adjustment amount must be positive');
+
+    const adjustments = getItem(KEYS.ADJUSTMENTS, []);
+    const invoices = getItem(KEYS.INVOICES, INITIAL_INVOICES);
+    const billingAccounts = getItem(KEYS.BILLING_ACCOUNTS, INITIAL_BILLING_ACCOUNTS);
+
+    const ba = billingAccounts.find(b => b._id === payload.billing_account_id) || billingAccounts[0];
+    const inv = payload.invoice_id
+      ? invoices.find(i => i._id === payload.invoice_id || i.invoice_number === payload.invoice_id)
+      : null;
+
+    if (inv) {
+      const bal = parseFloat(inv.balance_due?.$numberDecimal || inv.balance_due || 0);
+      if (amount > bal + 0.001) {
+        throw new Error(`Adjustment amount ($${amount.toFixed(2)}) cannot exceed open invoice balance ($${bal.toFixed(2)})`);
+      }
+    }
+
+    const type = payload.adjustment_type || 'FEE_WAIVER';
+    const isWriteOff = type === 'WRITE_OFF';
+    const contra = isWriteOff
+      ? { account_code: '6200', account_name: 'Bad Debt Expense' }
+      : { account_code: '4150', account_name: 'Fee Concession (Contra Revenue)' };
+
+    const adjNumber = `ADJ-2026-${String(adjustments.length + 1).padStart(4, '0')}`;
+    const adjId = `adj-${Date.now()}`;
+    const memo = payload.reason_description || payload.reason_code || type;
+
+    const glJournal = createAndPostJournal(
+      'RULE_ADJ_APPLIED',
+      'billing.adjustment.applied',
+      [
+        { account_code: contra.account_code, account_name: contra.account_name, debit: amount, credit: 0, memo: `${type} ${adjNumber}: ${memo}` },
+        { account_code: '1100', account_name: 'Direct Premium Receivable', debit: 0, credit: amount, memo: `AR knock-off ${adjNumber}` }
+      ],
+      `Billing adjustment ${adjNumber} (${type})`,
+      adjId
+    );
+
+    if (inv) {
+      const bal = parseFloat(inv.balance_due?.$numberDecimal || inv.balance_due || 0);
+      const newBal = Math.max(0, Math.round((bal - amount) * 100) / 100);
+      inv.balance_due = newBal.toFixed(2);
+      if (newBal === 0) inv.status = 'PAID';
+      setItem(KEYS.INVOICES, invoices);
+    }
+    if (ba) {
+      ba.ar_balance = Math.max(0, Math.round(((ba.ar_balance || 0) - amount) * 100) / 100);
+      setItem(KEYS.BILLING_ACCOUNTS, billingAccounts);
+    }
+
+    const adj = {
+      _id: adjId,
+      adjustment_number: adjNumber,
+      billing_account_id: ba ? { _id: ba._id, customer_name: ba.customer_name, account_number: ba.account_number } : null,
+      invoice_id: inv ? inv._id : null,
+      adjustment_type: type,
+      amount: amount.toFixed(2),
+      reason_code: payload.reason_code,
+      reason_description: payload.reason_description,
+      status: 'POSTED',
+      created_at: new Date().toISOString(),
+      journal_id: { _id: glJournal._id, journal_number: glJournal.journal_number }
+    };
+    adjustments.unshift(adj);
+    setItem(KEYS.ADJUSTMENTS, adjustments);
+
+    return { success: true, message: `Adjustment ${adjNumber} posted to GL`, data: { adjustment: adj, journal: glJournal } };
+  },
+
   // Cash Receipt Waterfall Action (Universal Signature)
   postPaymentReceipt: (payload = {}) => {
     const invoices = getItem(KEYS.INVOICES, INITIAL_INVOICES);
